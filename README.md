@@ -16,6 +16,9 @@ A zero-install, draggable browser widget that supercharges HTML5 video players w
 | Feature | Description |
 |---------|-------------|
 | **Circular Progress Ring** | SVG ring with gradient stroke showing % completion and speed-adjusted remaining time |
+| **Rotary Scrubbing** | Click and drag on the circular progress ring in a clockwise/anti-clockwise motion to seek forward/backward |
+| **Dynamic Completion Time** | Dynamic "Completes at" estimation above the circle that adjusts in real-time to your playback speed |
+| **Hover Volume Scroll** | Hover over the widget and scroll your wheel up/down to adjust volume, featuring temporary circular feedback |
 | **Granular Speed Control** | Slider from `0.5x` to `3.0x` in `0.05x` steps, with `+` / `−` nudge buttons |
 | **Micro-Navigation** | `⏪` / `⏩` ±5s seek buttons; click elapsed time to jump to any `hh:mm:ss` timestamp |
 | **Play / Pause Toggle** | Reliable play/pause button that works even when native video click is intercepted |

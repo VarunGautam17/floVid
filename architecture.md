@@ -27,6 +27,7 @@ A client-side browser overlay widget injected via console script. It attaches to
 
 ### 3. UI Renderer
 - **Container**: Fixed-position `div` injected directly into `document.body`
+- **Completes At Display**: Small uppercase text element above the circular progress ring showing dynamic, speed-adjusted wall-clock completion time.
 - **SVG Ring**: Two `<circle>` elements
   - Background track (fill + stroke)
   - Progress arc (gradient stroke, `stroke-dasharray: 377` for r=60)
@@ -54,6 +55,8 @@ A client-side browser overlay widget injected via console script. It attaches to
 - **Dragging**: `mousedown` / `mousemove` / `mouseup` on the widget container
   - Calculates delta from initial click position
   - Switches `right` to `left` and `top` to absolute pixel values
+- **Rotary Scrubbing**: Mouse/touch gestures on the circular progress ring track angular deltas relative to the center of the ring. A full $360^\circ$ rotation seeks the entire video duration.
+- **Hover Volume Scroll**: Hovering and scrolling the mouse wheel adjusts the volume of the active video (increments of `0.05` / 5%). Unmutes automatically, overrides default page scroll, and shows live circular visual feedback for 1.5 seconds.
 - **Speed Controls**:
   - Slider `input` event → sets `video.playbackRate`
   - `+`/`-` buttons nudge by `0.05` within `[0.5, 3.0]`

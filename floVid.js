@@ -18,6 +18,8 @@
         seekHandler: null,
         metaHandler: null
     };
+    let isShowingVolume = false;
+    let volumeTimeout = null;
 
     // ---------- THEME ----------
     function themeVars(dark) {
@@ -81,7 +83,7 @@
         top: 30px;
         right: 30px;
         width: 210px;
-        height: 300px;
+        height: 315px;
         z-index: 99999;
         cursor: move;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -111,9 +113,17 @@
         return el;
     }
 
+    // --- Completes At Label ---
+    const completesAtEl = createEl('div', {
+        fontSize: '11px', fontWeight: '600', color: theme.sub,
+        marginTop: '10px', marginBottom: '2px', textAlign: 'center',
+        width: '100%', letterSpacing: '0.5px', textTransform: 'uppercase'
+    }, overlay, 'COMPLETES AT: --:-- --');
+
     // --- Circle wrapper ---
     const circleWrapper = createEl('div', {
-        position: 'relative', width: '140px', height: '140px', margin: '10px 0 0 0'
+        position: 'relative', width: '140px', height: '140px', margin: '4px 0 0 0',
+        cursor: 'grab'
     }, overlay);
 
     const svg = createSvgEl('svg', { width: '140', height: '140' }, circleWrapper);
@@ -240,7 +250,7 @@
 
     // --- Theme toggle ---
     const themeToggle = createEl('button', {
-        marginTop: '8px', width: '32px', height: '32px', borderRadius: '50%',
+        marginTop: '6px', width: '32px', height: '32px', borderRadius: '50%',
         border: theme.border,
         background: isDarkTheme ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.98)',
         color: isDarkTheme ? '#fff' : '#ff9500', cursor: 'pointer', fontSize: '16px',
@@ -352,6 +362,7 @@
         bgCircle.setAttribute('fill', t.circleBg);
         bgCircle.setAttribute('stroke', t.circleStroke);
         progressCircle.setAttribute('stroke', t.ring);
+        completesAtEl.style.color = t.sub;
         percentageEl.style.color = t.label;
         remainingEl.style.color = t.fg;
         speedValue.style.color = t.label;
@@ -387,6 +398,7 @@
     let isDragging = false, startX, startY, origX, origY;
     overlay.addEventListener('mousedown', (e) => {
         if ([themeToggle, plusBtn, minusBtn, speedSlider, playPauseBtn, seekBackBtn, seekFwdBtn, fakeFsBtn, ccBtn, elapsedEl].includes(e.target)) return;
+        if (circleWrapper.contains(e.target) && e.target !== elapsedEl) return;
         isDragging = true;
         startX = e.clientX;
         startY = e.clientY;
@@ -404,6 +416,116 @@
     });
     document.addEventListener('mouseup', () => { isDragging = false; });
 
+    // ---------- ROTARY SCRUBBING ----------
+    let isRotaryDragging = false;
+    let lastRotaryAngle = 0;
+    let circleCenterX = 0;
+    let circleCenterY = 0;
+
+    function getEventCoords(e) {
+        if (e.touches && e.touches.length > 0) {
+            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
+    }
+
+    function startRotaryDrag(e) {
+        if (e.type === 'mousedown' && e.button !== 0) return;
+        if (e.target === elapsedEl) return;
+
+        const rect = circleWrapper.getBoundingClientRect();
+        circleCenterX = rect.left + rect.width / 2;
+        circleCenterY = rect.top + rect.height / 2;
+
+        const coords = getEventCoords(e);
+        const dx = coords.x - circleCenterX;
+        const dy = coords.y - circleCenterY;
+        lastRotaryAngle = Math.atan2(dy, dx);
+        
+        isRotaryDragging = true;
+        document.body.style.cursor = 'grabbing';
+        
+        e.preventDefault();
+        e.stopPropagation();
+    }
+
+    function moveRotaryDrag(e) {
+        if (!isRotaryDragging || !video) return;
+        const duration = video.duration;
+        if (!duration || isNaN(duration) || !isFinite(duration)) return;
+
+        const coords = getEventCoords(e);
+        const dx = coords.x - circleCenterX;
+        const dy = coords.y - circleCenterY;
+        
+        if (dx === 0 && dy === 0) return;
+        
+        const currentAngle = Math.atan2(dy, dx);
+        let deltaAngle = currentAngle - lastRotaryAngle;
+        
+        if (deltaAngle > Math.PI) deltaAngle -= 2 * Math.PI;
+        if (deltaAngle < -Math.PI) deltaAngle += 2 * Math.PI;
+        
+        lastRotaryAngle = currentAngle;
+        
+        const deltaSeconds = (deltaAngle / (2 * Math.PI)) * duration;
+        video.currentTime = Math.max(0, Math.min(duration, video.currentTime + deltaSeconds));
+        updateProgress();
+        
+        e.preventDefault();
+    }
+
+    function endRotaryDrag() {
+        if (isRotaryDragging) {
+            isRotaryDragging = false;
+            document.body.style.cursor = '';
+        }
+    }
+
+    circleWrapper.addEventListener('mousedown', startRotaryDrag);
+    circleWrapper.addEventListener('touchstart', startRotaryDrag, { passive: false });
+    document.addEventListener('mousemove', moveRotaryDrag, { passive: false });
+    document.addEventListener('touchmove', moveRotaryDrag, { passive: false });
+    document.addEventListener('mouseup', endRotaryDrag);
+    document.addEventListener('touchend', endRotaryDrag);
+
+    // ---------- HOVER VOLUME CONTROL ----------
+    function showVolumeOverlay() {
+        if (!video) return;
+        isShowingVolume = true;
+
+        const vol = video.muted ? 0 : video.volume;
+        const percentage = vol * 100;
+
+        progressCircle.style.strokeDashoffset = (377 - (377 * percentage) / 100);
+        percentageEl.textContent = Math.round(percentage) + '%';
+        remainingEl.textContent = 'VOLUME';
+        elapsedEl.textContent = video.muted ? 'MUTED' : 'SCROLL TO ADJ';
+
+        if (volumeTimeout) clearTimeout(volumeTimeout);
+        volumeTimeout = setTimeout(() => {
+            isShowingVolume = false;
+            updateProgress();
+        }, 1500);
+    }
+
+    function handleWheelVolume(e) {
+        if (!video) return;
+        
+        e.preventDefault();
+
+        const change = e.deltaY < 0 ? 0.05 : -0.05;
+        let newVol = (video.muted ? 0 : video.volume) + change;
+        newVol = Math.max(0, Math.min(1, newVol));
+
+        if (video.muted) video.muted = false;
+        video.volume = newVol;
+
+        showVolumeOverlay();
+    }
+
+    overlay.addEventListener('wheel', handleWheelVolume, { passive: false });
+
     // ---------- PROGRESS ----------
     function formatTime(seconds) {
         if (!isFinite(seconds) || seconds < 0) return '--:--:--';
@@ -412,12 +534,28 @@
         const s = Math.floor(seconds % 60);
         return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
     }
+    function formatCompletionTime(date) {
+        let hours = date.getHours();
+        const minutes = date.getMinutes();
+        const ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12;
+        hours = hours ? hours : 12;
+        const minStr = minutes === 0 ? '' : `:${String(minutes).padStart(2, '0')}`;
+        return `Completes at ${hours}${minStr}${ampm}`;
+    }
     function updateProgress() {
-        if (!video) return;
+        if (isShowingVolume) return;
+        if (!video) {
+            completesAtEl.textContent = 'Completes at --:--';
+            return;
+        }
         const current = video.currentTime;
         const total = video.duration;
         const speed = video.playbackRate || 1;
-        if (!total || isNaN(total)) return;
+        if (!total || isNaN(total)) {
+            completesAtEl.textContent = 'Completes at --:--';
+            return;
+        }
 
         const remainingActual = (total - current) / speed;
         const percentage = (current / total) * 100;
@@ -428,6 +566,13 @@
         elapsedEl.textContent = formatTime(current);
         speedValue.textContent = speed.toFixed(2) + 'x';
         speedSlider.value = speed.toFixed(2);
+
+        if (isFinite(remainingActual)) {
+            const completionTime = new Date(Date.now() + remainingActual * 1000);
+            completesAtEl.textContent = formatCompletionTime(completionTime);
+        } else {
+            completesAtEl.textContent = 'Completes at --:--';
+        }
     }
     setInterval(updateProgress, 750);
     if (video) updateSpeed(speedSlider.value);
@@ -439,17 +584,44 @@
     });
 
     // ---------- VIDEO ADAPTATION ----------
-    const videoObserver = new MutationObserver(() => {
-        const candidate = document.querySelector('video');
-        if (candidate && candidate !== video) {
-            if (fakeFsOn && video) {
-                exitFakeFullscreen(video);
-                fakeFsOn = false;
-                fakeFsBtn.textContent = 'Window FS';
+    function getActiveVideo() {
+        const videos = Array.from(document.querySelectorAll('video'));
+        if (!videos.length) return null;
+        // 1. Prefer the video that is actively playing
+        const playing = videos.find(v => !v.paused && v.readyState > 2);
+        if (playing) return playing;
+        // 2. Fall back to the video with the largest visible area in the viewport
+        let best = null, bestArea = 0;
+        for (const v of videos) {
+            const rect = v.getBoundingClientRect();
+            const vw = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
+            const vh = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+            const area = vw * vh;
+            if (area > bestArea) {
+                bestArea = area;
+                best = v;
             }
-            if (captionsEnabled) disableCaptions();
-            offVideoAll();
-            video = candidate;
+        }
+        return best || videos[0];
+    }
+    function getVideoSrc(v) {
+        return v ? (v.currentSrc || v.src || '') : '';
+    }
+    let lastVideoSrc = getVideoSrc(video);
+
+    function bindToVideo(candidate) {
+        isShowingVolume = false;
+        if (volumeTimeout) clearTimeout(volumeTimeout);
+        if (fakeFsOn && video) {
+            exitFakeFullscreen(video);
+            fakeFsOn = false;
+            fakeFsBtn.textContent = 'Window FS';
+        }
+        if (captionsEnabled) disableCaptions();
+        offVideoAll();
+        video = candidate;
+        lastVideoSrc = getVideoSrc(video);
+        if (video) {
             updateProgress();
             updatePlayPauseIcon();
             const rate = video.playbackRate || 1;
@@ -457,21 +629,25 @@
             speedValue.textContent = rate.toFixed(2) + 'x';
             onVideo('play', updatePlayPauseIcon);
             onVideo('pause', updatePlayPauseIcon);
-        } else if (!candidate && video) {
-            if (fakeFsOn) {
-                exitFakeFullscreen(video);
-                fakeFsOn = false;
-                fakeFsBtn.textContent = 'Window FS';
-            }
-            if (captionsEnabled) disableCaptions();
-            offVideoAll();
-            video = null;
+        } else {
             percentageEl.textContent = '0%';
             remainingEl.textContent = '--:--:--';
             elapsedEl.textContent = '0:00:00';
             speedValue.textContent = '1.00x';
             speedSlider.value = '1';
             progressCircle.style.strokeDashoffset = '377';
+            completesAtEl.textContent = 'Completes at --:--';
+        }
+    }
+
+    const videoObserver = new MutationObserver(() => {
+        const candidate = getActiveVideo();
+        const candidateSrc = getVideoSrc(candidate);
+        const elementChanged = candidate !== video;
+        const srcChanged = candidate && video && candidate === video && candidateSrc !== lastVideoSrc;
+        const removed = !candidate && video;
+        if (elementChanged || srcChanged || removed) {
+            bindToVideo(candidate);
         }
     });
     videoObserver.observe(document.body, { childList: true, subtree: true });
